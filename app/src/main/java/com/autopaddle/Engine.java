@@ -94,12 +94,23 @@ public class Engine {
     private void detectField(ByteBuffer b, int w, int h, int rs) {
         // fundo tem que ser amarelado (R alto, B bem menor) para valer como jogo
         if (!(bgR > 180 && bgR - bgB > 50)) { fieldOk = false; return; }
-        int yMid = h * 45 / 100;
-        int l = 0; while (l < w / 2 && !runBgX(b, l, yMid, rs, 1)) l++;
-        int rt = w - 1; while (rt > w / 2 && !runBgX(b, rt, yMid, rs, -1)) rt--;
-        int xs = l + (rt - l) / 6;
-        int tp = 0; while (tp < h / 2 && !runBgY(b, xs, tp, rs, 1)) tp++;
-        int bt = h - 1; while (bt > h / 2 && !runBgY(b, xs, bt, rs, -1)) bt--;
+        // várias linhas/colunas: a bola ou a raquete só atrapalham uma delas
+        int l = w, rt = 0;
+        for (int pct = 35; pct <= 55; pct += 10) {
+            int y = h * pct / 100;
+            int a = 0; while (a < w / 2 && !runBgX(b, a, y, rs, 1)) a++;
+            int c = w - 1; while (c > w / 2 && !runBgX(b, c, y, rs, -1)) c--;
+            if (a < l) l = a;
+            if (c > rt) rt = c;
+        }
+        int tp = h, bt = 0;
+        for (int k = 1; k <= 3; k++) {
+            int x = l + (rt - l) * k / 8;      // 1/8, 2/8, 3/8: longe do placar no meio
+            int a = 0; while (a < h / 2 && !runBgY(b, x, a, rs, 1)) a++;
+            int c = h - 1; while (c > h / 2 && !runBgY(b, x, c, rs, -1)) c--;
+            if (a < tp) tp = a;
+            if (c > bt) bt = c;
+        }
         if (rt - l < w / 3 || bt - tp < h / 3) { fieldOk = false; return; }
         left = l; right = rt; top = tp; bottom = bt; fieldOk = true;
     }
@@ -220,9 +231,9 @@ public class Engine {
             double eps = 0.5;
             boolean flipX = lastVx != 0 && Math.signum(dx) != Math.signum(lastVx) && Math.abs(dx) > eps;
             boolean flipY = lastVy != 0 && Math.signum(dy) != Math.signum(lastVy) && Math.abs(dy) > eps;
-            if (flipX || flipY) {          // bateu em algo: recomeça a reta
-                double lt = ht[hn - 1], lx = hx[hn - 1], ly = hy[hn - 1];
-                hn = 0; ht[0] = lt; hx[0] = lx; hy[0] = ly; hn = 1;
+            if (flipX || flipY) {          // bateu em algo: recomeça a reta só com pontos novos
+                // mantém o sinal antigo do eixo que não virou (para o fallback por velocidade)
+                hn = 0;
                 lastVx = lastVy = 0;
             }
         }
@@ -259,6 +270,8 @@ public class Engine {
     }
 
     private double slope = 0, fitX = 0;
+    public static double SLOPE_PRIOR = 1.0;
+    public static double SLOPE_PRIOR_PX = 600;  // em px da captura (360 de largura); medido no vídeo
 
     // ------------------------------------------------------------- previsão
     private static double fold(double x, double a, double b) {
@@ -278,16 +291,20 @@ public class Engine {
         double xMin = left + rad, xMax = right - rad, yTop = top + rad;
         double x = o.ballX, y = o.ballY, vx = lastVx, vy = lastVy;
         double speedY = Math.abs(vy);
-        if (hn < 3 || speedY < 30) {        // ainda sem velocidade confiável: segue a bola
+        if (hn < 2 || speedY < 30) {        // ainda sem velocidade confiável: segue a bola
             o.targetX = o.ballX;
             return;
         }
         // distância vertical que falta percorrer até a raquete
         double dist = vy > 0 ? (yHit - y) : (y - yTop) + (yHit - yTop);
         if (dist < 0) dist = 0;
-        // deslocamento horizontal por unidade de distância vertical, com sinal de vx
-        double s = Math.abs(slope) * Math.signum(vx);
-        if (hn < 5) s = vx / speedY;               // poucos pontos: usa a velocidade
+        // deslocamento horizontal por unidade de distância vertical, com sinal de vx.
+        // No jogo a inclinação fica perto de 1 (45°); com poucos pontos a medida é
+        // ruidosa, então mistura com esse valor até o trecho ter altura suficiente.
+        double span = Math.abs(hy[hn - 1] - hy[0]);
+        double w = span / (span + SLOPE_PRIOR_PX);
+        double meas = hn >= 5 ? Math.abs(slope) : Math.abs(vx) / speedY;
+        double s = (w * meas + (1 - w) * SLOPE_PRIOR) * Math.signum(vx);
         double xs = hn >= 5 ? fitX : x;
         o.timeToHit = (float) (dist / speedY);
         o.targetX = (float) fold(xs + s * dist, xMin, xMax);

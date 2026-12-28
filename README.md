@@ -34,6 +34,15 @@ Com Android Studio também funciona: abra a pasta e clique em Run.
 5. Abra o jogo, comece uma partida e toque no **botão azul flutuante** (dá pra arrastá-lo).
    Ele mostra `ON 60fps 0.8ms ⏱0.45s` quando está jogando.
 
+## Caixa-preta (registro de erros)
+Não dá para gravar a tela ao mesmo tempo, porque o Android só permite uma captura por vez.
+Por isso o próprio app registra o que vê. Quando ele erra a bola ou perde o reconhecimento
+depois de 1,5 s jogando, salva em **Download/AutoPaddle**:
+- `..._errou.csv` / `..._perdeu-bola.csv`: os últimos ~30 s, quadro a quadro (bola, raquete,
+  alvo previsto, posição do dedo, fps, tempo de processamento);
+- `..._errou.png`: os últimos ~0,5 s em 6 imagens lado a lado.
+Também há o botão "Salvar registro agora" no app.
+
 ## Ajustes, se precisar
 - Bola não detectada: em `Engine.findBall`, o teste de cor é `R > 150 && R - B > 110 && B < fundoB - 45`.
 - Raquete: pixels com R, G e B < 70 nos 30% de baixo da área do jogo.

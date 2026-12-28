@@ -22,7 +22,7 @@ public class BotAccessibilityService extends AccessibilityService {
     public static volatile BotAccessibilityService instance;
     public static volatile boolean botOn = false;
 
-    private static final long SEG_MS = 16;   // duração de cada pedaço do arrasto
+    private static final long SEG_MS = 8;    // duração de cada pedaço do arrasto
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private GestureDescription.StrokeDescription last;

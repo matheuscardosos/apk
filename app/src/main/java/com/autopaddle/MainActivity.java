@@ -41,7 +41,8 @@ public class MainActivity extends Activity {
         help.setPadding(0, 24, 0, 24);
         help.setText("1. Ative o serviço de acessibilidade \"AutoPaddle\" (é ele que toca na tela).\n"
                 + "2. Toque em Iniciar captura e escolha \"Tela inteira\".\n"
-                + "3. Abra o jogo e toque no botão azul flutuante para ligar o bot.");
+                + "3. Abra o jogo e toque no botão azul flutuante para ligar o bot.\n"
+                + "Quando ele errar, salva sozinho um registro em Download/AutoPaddle (.csv + .png).");
         root.addView(help);
 
         Button acc = new Button(this);
@@ -62,6 +63,15 @@ public class MainActivity extends Activity {
             refresh();
         });
         root.addView(stop);
+
+        Button save = new Button(this);
+        save.setText("Salvar registro agora");
+        save.setOnClickListener(v -> {
+            if (!CaptureService.running) { Toast.makeText(this, "A captura não está rodando", Toast.LENGTH_SHORT).show(); return; }
+            CaptureService.saveRequested = true;
+            Toast.makeText(this, "Salvo em Download/AutoPaddle", Toast.LENGTH_SHORT).show();
+        });
+        root.addView(save);
 
         status = new TextView(this);
         status.setTextSize(15);
