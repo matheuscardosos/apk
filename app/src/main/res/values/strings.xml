@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_desc">Permite que o AutoPaddle toque e arraste na tela para jogar sozinho. Ele só age quando você liga o botão azul flutuante.</string>
+</resources>
