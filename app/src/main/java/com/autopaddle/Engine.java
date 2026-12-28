@@ -35,6 +35,9 @@ public class Engine {
     private double lastVx = 0, lastVy = 0;
     private float lastPadTop = -1, lastPadX = -1, lastPadW = -1;
     private float lastR = -1;
+    private final float[] rSamples = new float[30];
+    private int rCount = 0;
+    private boolean rFrozen = false;
 
     // grade de células para achar a maior mancha (bola)
     private static final int CELL = 3;
@@ -181,7 +184,7 @@ public class Engine {
     // ----------------------------------------------------------------- bola
     private void findBall(byte[] b, int rs, Result o) {
         findBall(b, rs, o, false);                       // 1º: pela cor do emoji
-        if (!o.ballFound && !o.gameOver) findBall(b, rs, o, true);   // 2º: o que destoa do fundo
+        if (!o.ballFound && !o.gameOver && rFrozen) findBall(b, rs, o, true);   // 2º: o que destoa do fundo
     }
 
     private void findBall(byte[] b, int rs, Result o, boolean bgLikeBall) {
@@ -200,7 +203,9 @@ public class Engine {
                 int R = b[p] & 0xff, G = b[p + 1] & 0xff, B = b[p + 2] & 0xff;
                 int dist = Math.abs(R - fr) + Math.abs(G - fg) + Math.abs(B - fb);
                 boolean hit;
-                if (!bgLikeBall) hit = R > 150 && R - B > 110 && dist >= 90;   // amarelo do emoji
+                // emoji: amarelo/laranja com BEM menos azul que o fundo (separa do placar,
+                // que tem a mesma cor do fundo só que mais escura)
+                if (!bgLikeBall) hit = R > 150 && R - B > 110 && B <= fb - 40;
                 else hit = dist >= 110 && R + G + B > 200;   // fundo parecido: só "diferente do fundo"
                 if (hit) {
                     int c = cy * cw + (x - left) / CELL;
@@ -236,7 +241,11 @@ public class Engine {
             if (lastR > 0 && n > 0.3 * Math.PI * lastR * lastR * 0.6) bigBlobs++;
             // escolhe a mancha com o tamanho mais parecido com o da bola (o placar é bem maior)
             double sc = Math.abs(Math.log(Math.max(1, n) / expect));
-            if (n >= 15 && n < expect * 2.5 && sc < bestScore) {
+            float rc = Math.max(x1 - x0 + 1, y1 - y0 + 1) * CELL / 2f;
+            boolean sizeOk = rFrozen
+                    ? rc >= 0.6f * lastR && rc <= 1.5f * lastR && n >= 0.3 * expect && n <= 2.5 * expect
+                    : rc >= 0.02f * (right - left) && rc <= 0.09f * (right - left) && n < expect * 2.5;
+            if (n >= 15 && sizeOk && sc < bestScore) {
                 bestScore = sc; bestN = n; bestLab = lab; bsx = sx; bsy = sy; bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;
             }
         }
@@ -247,7 +256,15 @@ public class Engine {
         o.ballX = (float) bsx / bestN;
         o.ballY = (float) bsy / bestN;
         float rad = Math.max(bx1 - bx0 + 1, by1 - by0 + 1) * CELL / 2f;
-        lastR = lastR < 0 ? rad : lastR * 0.9f + rad * 0.1f;
+        // a bola não muda de tamanho: mede nas primeiras 30 vezes e trava (mediana)
+        if (!rFrozen) {
+            rSamples[rCount++] = rad;
+            lastR = rad;
+            if (rCount == rSamples.length) {
+                float[] c = rSamples.clone(); java.util.Arrays.sort(c);
+                lastR = c[c.length / 2]; rFrozen = true;
+            }
+        }
         o.ballR = lastR;
         o.ballFound = true;
     }
