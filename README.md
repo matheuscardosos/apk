@@ -44,7 +44,7 @@ depois de 1,5 s jogando, salva em **Download/AutoPaddle**:
 Também há o botão "Salvar registro agora" no app.
 
 ## Ajustes, se precisar
-- Bola não detectada: em `Engine.findBall`, o teste de cor é `R > 150 && R - B > 110 && B < fundoB - 45`.
+- Bola não detectada: em `Engine.findBall`, o teste é `R > 150 && R - B > 110` e cor bem diferente do fundo (soma das diferenças ≥ 90). O fundo pode ser de qualquer cor clara (o jogo muda: amarelo, rosa, lilás…).
 - Raquete: pixels com R, G e B < 70 nos 30% de baixo da área do jogo.
 - Dedo no lugar errado verticalmente: `fingerY` em `CaptureService.control`.
 

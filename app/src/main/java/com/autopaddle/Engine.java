@@ -46,7 +46,15 @@ public class Engine {
     public void reset() { hn = 0; lastVx = lastVy = 0; }
 
     /** buf: RGBA_8888, pixelStride 4. t em segundos (monotônico). */
-    public Result process(ByteBuffer buf, int w, int h, int rowStride, double t) {
+    private byte[] px = new byte[0];
+
+    public Result process(ByteBuffer src, int w, int h, int rowStride, double t) {
+        int need = rowStride * (h - 1) + w * 4;
+        if (px.length < need) px = new byte[need];
+        src.position(0);
+        src.get(px, 0, Math.min(need, src.remaining()));
+        src.position(0);
+        byte[] buf = px;
         Result o = r;
         o.ballFound = o.paddleFound = o.gameOver = o.predicted = false;
 
@@ -70,30 +78,30 @@ public class Engine {
     }
 
     // ---------------------------------------------------------------- fundo
-    private int px(ByteBuffer b, int x, int y, int rs, int c) {
-        return b.get(y * rs + x * 4 + c) & 0xff;
+    private int pix(byte[] b, int x, int y, int rs, int c) {
+        return b[y * rs + x * 4 + c] & 0xff;
     }
 
-    private void updateBackground(ByteBuffer b, int w, int h, int rs) {
+    private void updateBackground(byte[] b, int w, int h, int rs) {
         // mediana de uma grade esparsa no meio da tela
         int n = 0;
         int[] rr = new int[49], gg = new int[49], bb = new int[49];
         for (int j = 0; j < 7; j++) for (int i = 0; i < 7; i++) {
             int x = w * (2 + i) / 11, y = h * (2 + j) / 11;
-            rr[n] = px(b, x, y, rs, 0); gg[n] = px(b, x, y, rs, 1); bb[n] = px(b, x, y, rs, 2); n++;
+            rr[n] = pix(b, x, y, rs, 0); gg[n] = pix(b, x, y, rs, 1); bb[n] = pix(b, x, y, rs, 2); n++;
         }
         java.util.Arrays.sort(rr); java.util.Arrays.sort(gg); java.util.Arrays.sort(bb);
         bgR = rr[24]; bgG = gg[24]; bgB = bb[24];
     }
 
-    private boolean isBg(ByteBuffer b, int x, int y, int rs) {
-        return Math.abs(px(b, x, y, rs, 0) - bgR) < 28 && Math.abs(px(b, x, y, rs, 1) - bgG) < 28
-                && Math.abs(px(b, x, y, rs, 2) - bgB) < 40;
+    private boolean isBg(byte[] b, int x, int y, int rs) {
+        return Math.abs(pix(b, x, y, rs, 0) - bgR) < 28 && Math.abs(pix(b, x, y, rs, 1) - bgG) < 28
+                && Math.abs(pix(b, x, y, rs, 2) - bgB) < 40;
     }
 
-    private void detectField(ByteBuffer b, int w, int h, int rs) {
-        // fundo tem que ser amarelado (R alto, B bem menor) para valer como jogo
-        if (!(bgR > 180 && bgR - bgB > 50)) { fieldOk = false; return; }
+    private void detectField(byte[] b, int w, int h, int rs) {
+        // fundo claro (o jogo troca de cor com o placar: amarelo, rosa, lilás...)
+        if (Math.max(bgR, Math.max(bgG, bgB)) < 150) { fieldOk = false; return; }
         // várias linhas/colunas: a bola ou a raquete só atrapalham uma delas
         int l = w, rt = 0;
         for (int pct = 35; pct <= 55; pct += 10) {
@@ -115,12 +123,12 @@ public class Engine {
         left = l; right = rt; top = tp; bottom = bt; fieldOk = true;
     }
 
-    private boolean runBgX(ByteBuffer b, int x, int y, int rs, int d) {
+    private boolean runBgX(byte[] b, int x, int y, int rs, int d) {
         for (int k = 0; k < 4; k++) if (!isBg(b, x + d * k, y, rs)) return false;
         return true;
     }
 
-    private boolean runBgY(ByteBuffer b, int x, int y, int rs, int d) {
+    private boolean runBgY(byte[] b, int x, int y, int rs, int d) {
         for (int k = 0; k < 4; k++) if (!isBg(b, x, y + d * k, rs)) return false;
         return true;
     }
@@ -128,7 +136,7 @@ public class Engine {
     // -------------------------------------------------------------- raquete
     private int[] colCnt = new int[0], colTop = new int[0];
 
-    private void findPaddle(ByteBuffer b, int rs, Result o) {
+    private void findPaddle(byte[] b, int rs, Result o) {
         int fw = right - left + 1, fh = bottom - top + 1;
         if (colCnt.length < fw) { colCnt = new int[fw]; colTop = new int[fw]; }
         int y0 = top + fh * 70 / 100;
@@ -137,7 +145,7 @@ public class Engine {
             int base = y * rs;
             for (int x = left; x <= right; x++) {
                 int p = base + x * 4;
-                if ((b.get(p) & 0xff) < 70 && (b.get(p + 1) & 0xff) < 70 && (b.get(p + 2) & 0xff) < 70) {
+                if ((b[p] & 0xff) < 70 && (b[p + 1] & 0xff) < 70 && (b[p + 2] & 0xff) < 70) {
                     int i = x - left;
                     colCnt[i]++;
                     if (y < colTop[i]) colTop[i] = y;
@@ -162,21 +170,23 @@ public class Engine {
     }
 
     // ----------------------------------------------------------------- bola
-    private void findBall(ByteBuffer b, int rs, Result o) {
+    private void findBall(byte[] b, int rs, Result o) {
         int cw = (right - left) / CELL + 1, ch = (bottom - top) / CELL + 1, nc = cw * ch;
         if (cellCount.length < nc) {
             cellCount = new int[nc]; label = new int[nc]; queue = new int[nc];
             sumX = new long[nc]; sumY = new long[nc];
         }
         for (int i = 0; i < nc; i++) { cellCount[i] = 0; label[i] = 0; sumX[i] = 0; sumY[i] = 0; }
-        int bLim = bgB - 45;
+        final int fr = bgR, fg = bgG, fb = bgB;
         int total = 0;
         for (int y = top; y <= bottom; y++) {
             int base = y * rs, cy = (y - top) / CELL;
             for (int x = left; x <= right; x++) {
                 int p = base + x * 4;
-                int R = b.get(p) & 0xff, B = b.get(p + 2) & 0xff;
-                if (R > 150 && R - B > 110 && B < bLim) {
+                int R = b[p] & 0xff, B = b[p + 2] & 0xff;
+                if (R > 150 && R - B > 110) {
+                    int G = b[p + 1] & 0xff;
+                    if (Math.abs(R - fr) + Math.abs(G - fg) + Math.abs(B - fb) < 90) continue;
                     int c = cy * cw + (x - left) / CELL;
                     cellCount[c]++; sumX[c] += x; sumY[c] += y; total++;
                 }
