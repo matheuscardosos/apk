@@ -137,6 +137,10 @@ public class Engine {
     private int[] colCnt = new int[0], colTop = new int[0];
 
     private void findPaddle(byte[] b, int rs, Result o) {
+        if (!findPaddle(b, rs, o, false)) findPaddle(b, rs, o, true);
+    }
+
+    private boolean findPaddle(byte[] b, int rs, Result o, boolean anyColor) {
         int fw = right - left + 1, fh = bottom - top + 1;
         if (colCnt.length < fw) { colCnt = new int[fw]; colTop = new int[fw]; }
         int y0 = top + fh * 70 / 100;
@@ -145,7 +149,11 @@ public class Engine {
             int base = y * rs;
             for (int x = left; x <= right; x++) {
                 int p = base + x * 4;
-                if ((b[p] & 0xff) < 70 && (b[p + 1] & 0xff) < 70 && (b[p + 2] & 0xff) < 70) {
+                int R = b[p] & 0xff, G = b[p + 1] & 0xff, B = b[p + 2] & 0xff;
+                boolean on = anyColor
+                        ? Math.abs(R - bgR) + Math.abs(G - bgG) + Math.abs(B - bgB) >= 150
+                        : R < 70 && G < 70 && B < 70;
+                if (on) {
                     int i = x - left;
                     colCnt[i]++;
                     if (y < colTop[i]) colTop[i] = y;
@@ -159,7 +167,7 @@ public class Engine {
             if (on && s < 0) s = i;
             if (!on && s >= 0) { if (i - s > bestL) { bestL = i - s; bestS = s; } s = -1; }
         }
-        if (bestL < fw / 12) return;
+        if (bestL < fw / 12) return false;
         // topo = mediana do topo das colunas centrais
         int mid = bestS + bestL / 2;
         o.padTop = colTop[mid];
@@ -167,10 +175,16 @@ public class Engine {
         o.padW = bestL;
         o.paddleFound = true;
         lastPadTop = o.padTop; lastPadX = o.padX; lastPadW = o.padW;
+        return true;
     }
 
     // ----------------------------------------------------------------- bola
     private void findBall(byte[] b, int rs, Result o) {
+        findBall(b, rs, o, false);                       // 1º: pela cor do emoji
+        if (!o.ballFound && !o.gameOver) findBall(b, rs, o, true);   // 2º: o que destoa do fundo
+    }
+
+    private void findBall(byte[] b, int rs, Result o, boolean bgLikeBall) {
         int cw = (right - left) / CELL + 1, ch = (bottom - top) / CELL + 1, nc = cw * ch;
         if (cellCount.length < nc) {
             cellCount = new int[nc]; label = new int[nc]; queue = new int[nc];
@@ -183,10 +197,12 @@ public class Engine {
             int base = y * rs, cy = (y - top) / CELL;
             for (int x = left; x <= right; x++) {
                 int p = base + x * 4;
-                int R = b[p] & 0xff, B = b[p + 2] & 0xff;
-                if (R > 150 && R - B > 110) {
-                    int G = b[p + 1] & 0xff;
-                    if (Math.abs(R - fr) + Math.abs(G - fg) + Math.abs(B - fb) < 90) continue;
+                int R = b[p] & 0xff, G = b[p + 1] & 0xff, B = b[p + 2] & 0xff;
+                int dist = Math.abs(R - fr) + Math.abs(G - fg) + Math.abs(B - fb);
+                boolean hit;
+                if (!bgLikeBall) hit = R > 150 && R - B > 110 && dist >= 90;   // amarelo do emoji
+                else hit = dist >= 110 && R + G + B > 200;   // fundo parecido: só "diferente do fundo"
+                if (hit) {
                     int c = cy * cw + (x - left) / CELL;
                     cellCount[c]++; sumX[c] += x; sumY[c] += y; total++;
                 }
@@ -197,6 +213,9 @@ public class Engine {
         int bestLab = 0, bestN = 0, lab = 0, bigBlobs = 0;
         long bsx = 0, bsy = 0; int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
         int minCell = 2;
+        double rr0 = lastR > 0 ? lastR : (right - left) * 0.05;
+        double expect = 0.57 * Math.PI * rr0 * rr0;     // fração do círculo que passa no teste de cor
+        double bestScore = 1e9;
         for (int i = 0; i < nc; i++) {
             if (cellCount[i] < minCell || label[i] != 0) continue;
             lab++;
@@ -215,7 +234,11 @@ public class Engine {
                 }
             }
             if (lastR > 0 && n > 0.3 * Math.PI * lastR * lastR * 0.6) bigBlobs++;
-            if (n > bestN) { bestN = n; bestLab = lab; bsx = sx; bsy = sy; bx0 = x0; bx1 = x1; by0 = y0; by1 = y1; }
+            // escolhe a mancha com o tamanho mais parecido com o da bola (o placar é bem maior)
+            double sc = Math.abs(Math.log(Math.max(1, n) / expect));
+            if (n >= 15 && n < expect * 2.5 && sc < bestScore) {
+                bestScore = sc; bestN = n; bestLab = lab; bsx = sx; bsy = sy; bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;
+            }
         }
         int fieldArea = (right - left) * (bottom - top);
         // tela de "Fim de jogo": chuva de emojis
